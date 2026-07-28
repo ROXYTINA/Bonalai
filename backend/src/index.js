@@ -1,24 +1,52 @@
-const express = require("express");
-const cors = require("cors");
-require("dotenv").config();
+const { config } = require("./config");
+const { mongoose } = require("./models");
+const { createMemoryStore, createMongoStore } = require("./store");
+const { createApp } = require("./app");
 
-const app = express();
+async function bootstrap() {
+    let store;
 
-app.use(cors());
-app.use(express.json());
+    if (config.useDemoData) {
+        store = createMemoryStore();
+        await store.bootstrap();
+    } else {
+        await mongoose.connect(config.mongoUri, {
+            serverSelectionTimeoutMS: 5000,
+            maxPoolSize: 10,
+        });
 
-app.get("/", (req, res) => {
-    res.send("API is running");
+        store = createMongoStore();
+
+        if (config.seedOnBoot) {
+            await store.bootstrap();
+        }
+    }
+
+    const app = createApp(store);
+
+    const server = app.listen(config.port, () => {
+        console.log(`Backend listening on port ${config.port} (${store.mode} mode)`);
+    });
+
+    const shutdown = async () => {
+        server.close(async () => {
+            try {
+                if (store && typeof store.close === "function") {
+                    await store.close();
+                }
+            } catch (error) {
+                console.error("Error during shutdown:", error);
+            } finally {
+                process.exit(0);
+            }
+        });
+    };
+
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+}
+
+bootstrap().catch((error) => {
+    console.error("Failed to start backend:", error);
+    process.exit(1);
 });
-
-const PORT = process.env.PORT || 5000;
-
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-});
-
-const mongoose = require("mongoose");
-
-mongoose.connect(process.env.MONGO_URI)
-    .then(() => console.log("MongoDB connected"))
-    .catch(err => console.log(err));

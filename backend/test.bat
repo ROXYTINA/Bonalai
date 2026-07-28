@@ -1,0 +1,1 @@
+curl -H "x-admin-key: test-key" "http://127.0.0.1:5055/api/v1/documents/archive-a6"
